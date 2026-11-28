@@ -138,10 +138,14 @@ enum Auftrag {
 /// Zustand des PDF-Threads, den `Engine::ausfuehren` erreicht
 pub struct Stand<'a> {
     pub dok: Option<PdfDocument<'a>>,
+    /// die gebundene PDFium-Instanz (z. B. für den Export neuer PDFs)
+    pub pdfium: &'a Pdfium,
     /// Nummer des Dokuments (siehe `zustand::DOK_NR`)
     pub nr: u64,
-    /// selbst angelegte Anmerkungen (Seite, Index) für Rückgängig, neueste zuletzt
-    pub rueckgaengig: Vec<(i32, usize)>,
+    /// selbst angelegte Anmerkungen (Seite, Index, Auftrag) für Rückgängig, neueste zuletzt
+    pub rueckgaengig: Vec<(i32, usize, crate::bearbeiten::Bearbeitung)>,
+    /// von Rückgängig entfernte Anmerkungen für Wiederholen, neueste zuletzt
+    pub wiederholen: Vec<crate::bearbeiten::Bearbeitung>,
     /// ungespeicherte Änderungen
     pub geaendert: bool,
 }
@@ -283,7 +287,14 @@ pub(crate) fn mit_roh<T>(f: impl FnOnce(&dyn PdfiumLibraryBindings) -> T) -> Opt
 fn arbeiter(bindings: Box<dyn PdfiumLibraryBindings>, rx: Receiver<Auftrag>, bereit: Sender<Result<(), String>>) {
     let pdfium = Pdfium::new(bindings);
     let _ = bereit.send(Ok(()));
-    let mut stand = Stand { dok: None, nr: 0, rueckgaengig: Vec::new(), geaendert: false };
+    let mut stand = Stand {
+        dok: None,
+        pdfium: &pdfium,
+        nr: 0,
+        rueckgaengig: Vec::new(),
+        wiederholen: Vec::new(),
+        geaendert: false,
+    };
     let mut eingang: Vec<Auftrag> = Vec::new();
     // laufende Suche: Auftrag, aufbereiteter Suchbegriff und Zahl der schon durchsuchten Seiten
     let mut suche: Option<(SuchAuftrag, Vec<char>, i32)> = None;
@@ -325,6 +336,7 @@ fn arbeiter(bindings: Box<dyn PdfiumLibraryBindings>, rx: Receiver<Auftrag>, ber
                     suche_beenden(&mut suche);
                     stand.dok = None;
                     stand.rueckgaengig.clear();
+                    stand.wiederholen.clear();
                     stand.geaendert = false;
                     let ergebnis = pdfium
                         .load_pdf_from_file(&pfad, None)
@@ -622,6 +634,16 @@ pub(crate) struct Rahmen {
 }
 
 impl Rahmen {
+    /// Breite und Höhe des sichtbaren Bereichs in PDF-Punkten (ungedreht)
+    pub(crate) fn masse(&self) -> (f32, f32) {
+        (self.rechts - self.links, self.oben - self.unten)
+    }
+
+    /// im PDF gespeicherte Drehung (/Rotate): 0, 90, 180, 270
+    pub(crate) fn drehung(&self) -> i32 {
+        self.drehung
+    }
+
     pub(crate) fn von(page: &PdfPage) -> Rahmen {
         let b = page.boundaries();
         let box_ = b.crop().or_else(|_| b.media()).map(|x| x.bounds).ok();

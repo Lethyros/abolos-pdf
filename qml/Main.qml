@@ -28,6 +28,18 @@ ApplicationWindow {
 
     // ---- Bearbeiten
     property string werkzeug: "hand"
+    // ausgewählte Anmerkung (Verschieben, Griffe, Eigenschaften); nur im Werkzeug Hand
+    property var auswahl: null
+    // Mehrfachauswahl (Strg+Klick); enthält auch die primäre Auswahl
+    property var auswahlen: []
+    // Zwischenablage für Kopieren/Einfügen: [{ stil: <JSON-String>, inhalt }]
+    property var kopie: []
+
+    // ein Texteingabefeld hat den Fokus: dann greifen Strg+C/V/Del für den Text
+    function eingabeFokus() {
+        var f = activeFocusItem
+        return f && (f instanceof TextField || f instanceof TextArea)
+    }
     readonly property var werkzeugListe: [
         { id: "hand", text: "✋", name: "Hand / Auswahl" },
         { id: "hervorheben", text: "▆", name: "Hervorheben" },
@@ -41,13 +53,28 @@ ApplicationWindow {
         { id: "notiz", text: "🗨", name: "Notiz" },
         { id: "textfeld", text: "T", name: "Textfeld" },
         { id: "bild", text: "🖼", name: "Bild einfügen" },
+        { id: "stempel", text: "✔", name: "Stempel (mit Name, Datum und Uhrzeit)" },
+        { id: "ersetzen", text: "⇄", name: "Text ersetzen (durchstreichen und Ersatztext)" },
+        { id: "einfuegen", text: "‸", name: "Text einfügen (Einfügemarke)" },
+        { id: "anhang", text: "📎", name: "Datei anhängen" },
+        { id: "messen", text: "📏", name: "Messen (Abstand, Fläche)" },
         { id: "radierer", text: "⌫", name: "Anmerkung löschen" }
     ]
     // Farbe je Werkzeug (wird mit der Farbwahl geändert)
     property var farben: ({ hervorheben: "#ffd400", unterstreichen: "#0060e0", durchstreichen: "#e00000",
                             freihand: "#e00000", rechteck: "#0060e0", ellipse: "#00a000", notiz: "#ffd400",
                             linie: "#e00000", pfeil: "#e00000",
-                            textfeld: "#c00000" })
+                            textfeld: "#c00000", stempel: "#008000", ersetzen: "#e00000",
+                            einfuegen: "#0060e0", anhang: "#804000", messen: "#000000" })
+    // Stempelarten (Acrobat 2.7); Name und Datum/Uhrzeit werden eingetragen
+    readonly property var stempelarten: ["Genehmigt", "Vertraulich", "Erhalten", "Geprüft", "Überarbeitet",
+                                         "Entwurf", "Endgültig", "Abgelehnt", "Ungültig", "Nur zur Information"]
+    // Prüfstatus wie in Acrobat (Abschnitt 4); „keiner“ hebt den Status auf
+    readonly property var pruefstatus: ["keiner", "Angenommen", "Abgelehnt", "Abgebrochen", "Abgeschlossen"]
+    // Linienenden wie in Acrobat (/LE); die Reihenfolge zählt auch in bearbeiten::LinienEnde
+    readonly property var linienenden: ["kein Ende", "offener Pfeil", "geschlossener Pfeil",
+                                        "umgekehrt offen", "umgekehrt geschlossen", "Querstrich",
+                                        "Kreis", "Quadrat", "Raute", "Schrägstrich"]
     property real stiftBreite: 2      // Punkte
     property real schriftGroesse: 11  // Punkte
     property bool leisteSichtbar: true
@@ -59,6 +86,45 @@ ApplicationWindow {
         var neu = Object.assign({}, farben)
         neu[werkzeug] = f
         farben = neu
+    }
+
+    // ---- Zusatzeigenschaften je Werkzeug: Rahmen und Füllung (Textfeld, Formen)
+    // leerer String heißt: folgt der Werkzeugfarbe
+    property var zusatz: ({})
+
+    function stil(w) {
+        var grund = (w === "rechteck" || w === "ellipse")
+            ? { rahmen: 0, rahmenfarbe: "", fuellung: "", fuellungStufe: 0, strichstil: 0 }
+            : { rahmen: 0.5, rahmenfarbe: "", fuellung: "#fffff0", fuellungStufe: 2 }
+        if (w === "linie" || w === "pfeil")
+            grund = { rahmen: 2, anfang: "kein Ende",
+                      ende: w === "pfeil" ? "geschlossener Pfeil" : "kein Ende", beschriftung: "" }
+        if (w === "stempel")
+            grund = { stempel: "Geprüft" }
+        if (w === "messen")
+            grund = { modus: "abstand", einheit: "m", mass: 1.0 }
+        return Object.assign(grund, zusatz[w] || {})
+    }
+
+    function stilSetzen(w, props) {
+        var neu = Object.assign({}, zusatz)
+        neu[w] = Object.assign(stil(w), props)
+        zusatz = neu
+    }
+
+    function stilRahmenfarbe(w) { return stil(w).rahmenfarbe || aktuelleFarbe() }
+    function stilFuellfarbe(w) { return stil(w).fuellung || aktuelleFarbe() }
+
+    // Deckkraft-Stufe 0/1/2 als Alpha 0/128/255 an die Füllfarbe hängen (#aarrggbb)
+    function mitAlpha(c, a) {
+        var s = String(c).replace("#", "")
+        if (s.length === 6) s = "ff" + s
+        return "#" + ("0" + a.toString(16)).slice(-2) + s.slice(2)
+    }
+
+    function stilFuellung(w) {
+        var s = stil(w)
+        return mitAlpha(stilFuellfarbe(w), s.fuellungStufe === 0 ? 0 : (s.fuellungStufe === 1 ? 128 : 255))
     }
 
     function typFarbe(typ) {
@@ -80,6 +146,8 @@ ApplicationWindow {
 
     function werkzeugSetzen(w) {
         werkzeug = w
+        auswahl = null
+        auswahlen = []
         if (w !== "hand") markierung.entfernen()
     }
 
@@ -93,9 +161,7 @@ ApplicationWindow {
     }
 
     function anmerkungBearbeiten(a) {
-        texteingabe("Kommentar: " + a.typ + " auf Seite " + (a.seite + 1), a.inhalt, true, function(t) {
-            meldung(Dokument.inhaltSetzen(a.seite, a.index, t))
-        })
+        eigenschaftenDialog.oeffnen(a)
     }
 
     // Sprung aus der Seitenleiste: mit Verlauf und roter Markierung (Rechteck oder Höhe)
@@ -185,6 +251,14 @@ ApplicationWindow {
         return ""
     }
 
+    // Bereich der Seitenleiste öffnen (0 Inhalt, 1 Lesezeichen, 2 Anmerkungen, 3 Suche);
+    // Klick auf den bereits offenen Bereich schließt die Leiste wieder
+    function bereichOeffnen(nr) {
+        if (leisteSichtbar && seitenleiste.reiterAktiv(nr)) { leisteSichtbar = false; return }
+        leisteSichtbar = true
+        seitenleiste.reiter(nr)
+    }
+
     function tipp(text, id) {
         var t = erstesTaste(id)
         return t ? text + "  (" + Tasten.anzeigename(t) + ")" : text
@@ -194,8 +268,43 @@ ApplicationWindow {
         switch (id) {
         case "datei_oeffnen": sicherFortfahren(function() { dateiDialog.open() }); break
         case "speichern": if (Dokument.seitenzahl > 0) speichern(); break
+        case "drucken": if (Dokument.seitenzahl > 0) druckDialog.oeffnen(); break
         case "speichern_unter": if (Dokument.seitenzahl > 0) speichernDialog.open(); break
         case "rueckgaengig": meldung(Dokument.rueckgaengig()); break
+        case "wiederholen": meldung(Dokument.wiederholen()); break
+        case "kopieren": {
+            if (eingabeFokus()) break
+            var k = []
+            for (var ki = 0; ki < auswahlen.length; ki++) {
+                var ka = auswahlen[ki]
+                var ks = Dokument.stilHolen(ka.seite, ka.index)
+                if (ks) k.push({ stil: ks, inhalt: ka.inhalt })
+            }
+            kopie = k
+            meldung(k.length ? k.length + " Anmerkung(en) kopiert"
+                             : "Nichts kopierbar (nur Anmerkungen mit gespeichertem Stil)")
+            break
+        }
+        case "einfuegen": {
+            if (eingabeFokus()) break
+            if (!kopie.length) { meldung("Zwischenablage ist leer"); break }
+            for (var ei = 0; ei < kopie.length; ei++)
+                meldung(Dokument.einfuegen(aktuelleSeite, kopie[ei].stil, kopie[ei].inhalt,
+                                           0.02 * (ei + 1), 0.02 * (ei + 1)))
+            break
+        }
+        case "auswahl_loeschen": {
+            if (eingabeFokus()) break
+            // von hinten nach vorn: hohe Indizes zuerst, damit die übrigen gültig bleiben
+            var dl = auswahlen.slice().sort(function(x, y) {
+                return (y.seite - x.seite) || (y.index - x.index)
+            })
+            for (var di = 0; di < dl.length; di++)
+                meldung(Dokument.loeschen(dl[di].seite, dl[di].index))
+            auswahl = null
+            auswahlen = []
+            break
+        }
         case "seitenleiste": leisteSichtbar = !leisteSichtbar; break
         case "lesezeichen_setzen": {
             if (Dokument.seitenzahl === 0) break
@@ -217,7 +326,7 @@ ApplicationWindow {
         case "hoch": scrollen(0, -60); break
         case "links": scrollen(-60, 0); break
         case "rechts": scrollen(60, 0); break
-        case "gehe_zu_seite": seitenFeld.forceActiveFocus(); seitenFeld.selectAll(); break
+        case "gehe_zu_seite": rechtsLeiste.seiteFokus(); break
         case "zurueck": zurueck(); break
         case "vorwaerts": vorwaerts(); break
         case "zoom_rein": zoomModus = ""; zoomStufe(+1); break
@@ -514,6 +623,20 @@ ApplicationWindow {
         }
     }
 
+    // Datei anhängen: Stelle anwählen, dann Datei wählen; die Datei wird ins PDF eingebettet
+    property var anhangAuftrag: null
+    FileDialog {
+        id: anhangDialog
+        title: "Datei anhängen"
+        nameFilters: ["Alle Dateien (*)"]
+        onAccepted: {
+            var r = fenster.anhangAuftrag
+            if (!r) return
+            r.pfad = selectedFile.toString()
+            fenster.meldung(Dokument.anlegen(JSON.stringify(r)))
+        }
+    }
+
     FileDialog {
         id: speichernDialog
         title: "Speichern unter"
@@ -555,6 +678,8 @@ ApplicationWindow {
         if (Dokument.oeffnen(pfad)) {
             verlauf = []
             verlaufPos = -1
+            auswahl = null
+            auswahlen = []
             sucheVerzoegert.stop()
             ansicht.contentY = 0
             ansicht.contentX = 0
@@ -589,6 +714,16 @@ ApplicationWindow {
 
     TastenDialog {
         id: tastenDialog
+    }
+
+    EigenschaftenDialog {
+        id: eigenschaftenDialog
+        fenster: fenster
+    }
+
+    DruckDialog {
+        id: druckDialog
+        fenster: fenster
     }
 
     HilfeFenster {
@@ -645,112 +780,37 @@ ApplicationWindow {
                 anchors.fill: parent
                 spacing: 4
 
+                // Menü (Acrobat: „Menü“ ganz links) — seltene Aktionen bleiben dort,
+                // damit die Leisten übersichtlich bleiben
                 ToolButton {
-                    text: "Öffnen"
-                    onClicked: fenster.aktion("datei_oeffnen")
+                    text: "Menü"
+                    onClicked: hauptMenue.popup()
                     ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("PDF öffnen", "datei_oeffnen")
-                }
-                ToolSeparator {}
-                ToolButton {
-                    text: "◀"
-                    enabled: Dokument.seitenzahl > 0
-                    onClicked: fenster.aktion("vorige_seite")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Vorige Seite", "vorige_seite")
-                }
-                TextField {
-                    id: seitenFeld
-                    Layout.preferredWidth: 64
-                    horizontalAlignment: Text.AlignHCenter
-                    enabled: Dokument.seitenzahl > 0
-                    text: activeFocus ? text : (Dokument.seitenzahl > 0 ? String(fenster.aktuelleSeite + 1) : "")
-                    validator: IntValidator { bottom: 1; top: Math.max(1, Dokument.seitenzahl) }
-                    onAccepted: { fenster.springeZu(parseInt(text) - 1, null, false); ansicht.forceActiveFocus() }
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Seite eingeben", "gehe_zu_seite")
-                }
-                Label { text: "/ " + Dokument.seitenzahl }
-                ToolButton {
-                    text: "▶"
-                    enabled: Dokument.seitenzahl > 0
-                    onClicked: fenster.aktion("naechste_seite")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Nächste Seite", "naechste_seite")
-                }
-                ToolSeparator {}
-                ToolButton {
-                    text: "−"
-                    onClicked: fenster.aktion("zoom_raus")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Verkleinern", "zoom_raus")
+                    ToolTip.text: "Datei- und Programmfunktionen"
                 }
                 Label {
-                    text: Math.round(fenster.zoom * 100) + " %"
-                    Layout.preferredWidth: 46
-                    horizontalAlignment: Text.AlignHCenter
+                    text: Dokument.titel || "Abolos PDF"
+                    elide: Text.ElideMiddle
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 60
+                    font.bold: true
                 }
-                ToolButton {
-                    text: "+"
-                    onClicked: fenster.aktion("zoom_rein")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Vergrößern", "zoom_rein")
-                }
-                ToolButton {
-                    text: "Breite"
-                    onClicked: fenster.aktion("seitenbreite")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Seitenbreite", "seitenbreite")
-                }
-                ToolButton {
-                    text: "Seite"
-                    onClicked: fenster.aktion("ganze_seite")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Ganze Seite", "ganze_seite")
-                }
-                ToolSeparator {}
-                ToolButton {
-                    text: "⟲"
-                    enabled: Dokument.seitenzahl > 0
-                    onClicked: fenster.aktion("drehen_links")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Gegen den Uhrzeigersinn drehen", "drehen_links")
-                }
-                ToolButton {
-                    text: "⟳"
-                    enabled: Dokument.seitenzahl > 0
-                    onClicked: fenster.aktion("drehen_rechts")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Im Uhrzeigersinn drehen", "drehen_rechts")
-                }
-                ComboBox {
-                    id: modusWahl
-                    model: ["Einzelseiten", "Doppelseiten", "Buchansicht"]
-                    currentIndex: Dokument.modus
-                    onActivated: (i) => fenster.setzeModus(i)
-                    implicitContentWidthPolicy: ComboBox.WidestText
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Doppelseiten ein/aus", "doppelseite") + "\nBuchansicht: Doppelseiten, Deckblatt einzeln"
-                }
-                ToolSeparator {}
                 ToolButton {
                     text: "↶"
-                    enabled: fenster.verlaufPos > 0
-                    onClicked: fenster.aktion("zurueck")
+                    enabled: Dokument.seitenzahl > 0
+                    onClicked: fenster.aktion("rueckgaengig")
                     ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Zurück", "zurueck")
+                    ToolTip.text: fenster.tipp("Letzte Anmerkung entfernen", "rueckgaengig")
                 }
                 ToolButton {
                     text: "↷"
-                    enabled: fenster.verlaufPos >= 0 && fenster.verlaufPos < fenster.verlauf.length - 1
-                    onClicked: fenster.aktion("vorwaerts")
+                    enabled: Dokument.seitenzahl > 0
+                    onClicked: fenster.aktion("wiederholen")
                     ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Vorwärts", "vorwaerts")
+                    ToolTip.text: fenster.tipp("Zuletzt entfernte Anmerkung zurückholen", "wiederholen")
                 }
+                ToolSeparator {}
 
-                Item { Layout.fillWidth: true }
-
-                // schrumpft bei schmalen Fenstern, damit rechts nichts abgeschnitten wird
                 TextField {
                     id: sucheFeld
                     Layout.fillWidth: true
@@ -802,45 +862,56 @@ ApplicationWindow {
             }
         }
 
+        // Datei- und Programmfunktionen (seltene Aktionen, Acrobats „Menü“)
+        Menu {
+            id: hauptMenue
+            MenuItem { text: "Öffnen …"; onTriggered: fenster.aktion("datei_oeffnen") }
+            MenuItem { text: "Speichern"; enabled: Dokument.geaendert; onTriggered: fenster.aktion("speichern") }
+            MenuItem { text: "Speichern unter …"; onTriggered: fenster.aktion("speichern_unter") }
+            MenuSeparator {}
+            MenuItem { text: "Drucken …"; onTriggered: fenster.aktion("drucken") }
+            MenuSeparator {}
+            MenuItem { text: "Kommentarzusammenfassung (PDF) …"; onTriggered: fenster.aktion("zusammenfassung") }
+            MenuItem { text: "Kommentare exportieren (XFDF) …"; onTriggered: fenster.aktion("xfdf") }
+            MenuItem { text: "Kommentare importieren (XFDF) …"; onTriggered: fenster.aktion("xfdf_import") }
+            MenuSeparator {}
+            MenuItem { text: "Einzelseiten"; checkable: true; checked: Dokument.modus === 0; onTriggered: fenster.setzeModus(0) }
+            MenuItem { text: "Doppelseiten"; checkable: true; checked: Dokument.modus === 1; onTriggered: fenster.setzeModus(1) }
+            MenuItem { text: "Buchansicht"; checkable: true; checked: Dokument.modus === 2; onTriggered: fenster.setzeModus(2) }
+            MenuItem { text: "Zurück"; enabled: Dokument.verlaufPos > 0; onTriggered: fenster.aktion("zurueck") }
+            MenuItem { text: "Vorwärts"; enabled: Dokument.verlaufPos >= 0 && Dokument.verlaufPos < Dokument.verlauf.length - 1; onTriggered: fenster.aktion("vorwaerts") }
+            MenuItem { text: "Diese Seite gegen den Uhrzeigersinn drehen"; onTriggered: fenster.aktion("seite_drehen_links") }
+            MenuItem { text: "Alle Seiten gegen den Uhrzeigersinn drehen"; onTriggered: fenster.aktion("drehen_links") }
+            MenuSeparator {}
+            MenuItem { text: fenster.tipp("Tastenbelegung", "tastenbelegung"); onTriggered: fenster.aktion("tastenbelegung") }
+            MenuItem { text: fenster.tipp("Hilfe", "hilfe"); onTriggered: fenster.aktion("hilfe") }
+            MenuItem { text: "Über Abolos PDF"; onTriggered: fenster.aktion("ueber") }
+            MenuSeparator {}
+            MenuItem { text: "Beenden"; onTriggered: fenster.aktion("beenden") }
+        }
+
         ToolBar {
             Layout.fillWidth: true
             visible: Dokument.seitenzahl > 0
             RowLayout {
                 anchors.fill: parent
-                spacing: 2
-                Repeater {
-                    model: fenster.werkzeugListe
-                    delegate: ToolButton {
-                        required property var modelData
-                        text: modelData.text
-                        checkable: true
-                        checked: fenster.werkzeug === modelData.id
-                        onClicked: fenster.werkzeugSetzen(modelData.id)
-                        ToolTip.visible: hovered
-                        ToolTip.text: fenster.tipp(modelData.name, "werkzeug_" + modelData.id)
-                        // Werkzeugfarbe als Strich unter dem Knopf
-                        Rectangle {
-                            visible: fenster.farben[parent.modelData.id] !== undefined
-                            anchors.bottom: parent.bottom
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: parent.width * 0.6
-                            height: 3
-                            color: fenster.farben[parent.modelData.id] || "transparent"
-                        }
-                    }
-                }
-                ToolSeparator {}
+                spacing: 6
+
                 Label { text: "Farbe" }
-                Repeater {
-                    model: ["#ffd400", "#ff8c00", "#e00000", "#c000c0", "#0060e0", "#00a000", "#000000"]
-                    delegate: Rectangle {
-                        required property string modelData
-                        width: 20; height: 20; radius: 3
-                        color: modelData
-                        border.width: fenster.aktuelleFarbe() === modelData ? 3 : 1
-                        border.color: fenster.aktuelleFarbe() === modelData ? palette.highlight : "#60000000"
-                        opacity: fenster.farben[fenster.werkzeug] !== undefined ? 1 : 0.35
-                        MouseArea { anchors.fill: parent; onClicked: fenster.farbeSetzen(parent.modelData) }
+                // feste Gruppe: die Farbfelder bleiben zusammen und werden nicht gedehnt
+                Row {
+                    spacing: 4
+                    Repeater {
+                        model: ["#ffd400", "#ff8c00", "#e00000", "#c000c0", "#0060e0", "#00a000", "#000000"]
+                        delegate: Rectangle {
+                            required property string modelData
+                            width: 20; height: 20; radius: 3
+                            color: modelData
+                            border.width: fenster.aktuelleFarbe() === modelData ? 3 : 1
+                            border.color: fenster.aktuelleFarbe() === modelData ? palette.highlight : "#60000000"
+                            opacity: fenster.farben[fenster.werkzeug] !== undefined ? 1 : 0.35
+                            MouseArea { anchors.fill: parent; onClicked: fenster.farbeSetzen(parent.modelData) }
+                        }
                     }
                 }
                 ToolButton {
@@ -857,41 +928,7 @@ ApplicationWindow {
                     editable: true
                     onValueModified: if (fenster.werkzeug === "textfeld") fenster.schriftGroesse = value; else fenster.stiftBreite = value
                 }
-                ToolSeparator {}
-                ToolButton {
-                    text: "↺ Rückgängig"
-                    onClicked: fenster.aktion("rueckgaengig")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Letzte Anmerkung entfernen", "rueckgaengig")
-                }
-                ToolButton {
-                    text: "💾 Speichern"
-                    enabled: Dokument.geaendert
-                    onClicked: fenster.aktion("speichern")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Ins PDF speichern", "speichern")
-                }
                 Item { Layout.fillWidth: true }
-                ToolButton {
-                    text: "?"
-                    onClicked: fenster.aktion("hilfe")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Hilfe", "hilfe")
-                }
-                ToolButton {
-                    text: "⌨"
-                    onClicked: fenster.aktion("tastenbelegung")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Tastenbelegung", "tastenbelegung")
-                }
-                ToolButton {
-                    text: "☰"
-                    checkable: true
-                    checked: fenster.leisteSichtbar
-                    onClicked: fenster.aktion("seitenleiste")
-                    ToolTip.visible: hovered
-                    ToolTip.text: fenster.tipp("Seitenleiste", "seitenleiste")
-                }
             }
         }
 
@@ -901,13 +938,183 @@ ApplicationWindow {
             onAccepted: fenster.farbeSetzen(String(selectedColor))
         }
 
-        // Seitenleiste und Seiten; die Breite der Leiste lässt sich mit der Maus ziehen
-        SplitView {
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        orientation: Qt.Horizontal
+        // Eigene Farbe für Rahmen oder Füllung; `stilZiel` sagt, wohin sie geht
+        property string stilZiel: ""
+        ColorDialog {
+            id: stilFarbDialog
+            onAccepted: {
+                if (fenster.stilZiel === "rahmenfarbe")
+                    fenster.stilSetzen(fenster.werkzeug, { rahmenfarbe: String(selectedColor) })
+                else if (fenster.stilZiel === "fuellung")
+                    fenster.stilSetzen(fenster.werkzeug, { fuellung: String(selectedColor) })
+            }
+        }
 
-        Seitenleiste {
+        // Optionen des aktiven Werkzeugs: Rahmen, Füllung, Linienenden (Acrobat: Darstellung)
+        ToolBar {
+            id: optionenLeiste
+            Layout.fillWidth: true
+            visible: Dokument.seitenzahl > 0
+                     && ["textfeld", "rechteck", "ellipse", "linie", "pfeil", "stempel", "messen"]
+                            .indexOf(fenster.werkzeug) >= 0
+            readonly property bool istLinie: fenster.werkzeug === "linie" || fenster.werkzeug === "pfeil"
+            readonly property bool hatFlaeche: ["textfeld", "rechteck", "ellipse"].indexOf(fenster.werkzeug) >= 0
+            readonly property bool istStempel: fenster.werkzeug === "stempel"
+            readonly property bool istMessen: fenster.werkzeug === "messen"
+            RowLayout {
+                anchors.fill: parent
+                spacing: 8
+
+                Label { text: "Rahmen"; visible: fenster.werkzeug === "textfeld"; font.bold: true }
+                ComboBox {
+                    visible: fenster.werkzeug === "textfeld"
+                    model: ["keiner", "dünn (0,5)", "mittel (1,5)", "kräftig (3)"]
+                    currentIndex: {
+                        var r = fenster.stil("textfeld").rahmen
+                        return r <= 0.05 ? 0 : (r < 1 ? 1 : (r < 2.5 ? 2 : 3))
+                    }
+                    onActivated: (i) => fenster.stilSetzen("textfeld", { rahmen: [0, 0.5, 1.5, 3][i] })
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Rahmenstärke des Textfelds; „keiner“ zeichnet keinen Rahmen"
+                }
+                Label { text: "Rahmenfarbe"; visible: fenster.werkzeug === "textfeld" }
+                Rectangle {
+                    visible: fenster.werkzeug === "textfeld"
+                    width: 28; height: 20; radius: 3
+                    color: fenster.stilRahmenfarbe("textfeld")
+                    opacity: fenster.stil("textfeld").rahmen > 0.05 ? 1 : 0.35
+                    border.color: "#60000000"
+                    MouseArea {
+                        id: rahmenfarbeFlaeche
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            fenster.stilZiel = "rahmenfarbe"
+                            stilFarbDialog.selectedColor = fenster.stilRahmenfarbe("textfeld")
+                            stilFarbDialog.open()
+                        }
+                    }
+                    ToolTip.visible: rahmenfarbeFlaeche.containsMouse
+                    ToolTip.text: "Farbe des Rahmens"
+                }
+                Label { text: "Hintergrund"; visible: optionenLeiste.hatFlaeche; font.bold: true }
+                ComboBox {
+                    visible: optionenLeiste.hatFlaeche
+                    model: ["durchsichtig", "halb", "deckend"]
+                    currentIndex: fenster.stil(fenster.werkzeug).fuellungStufe || 0
+                    onActivated: (i) => fenster.stilSetzen(fenster.werkzeug, { fuellungStufe: i })
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Deckkraft des Hintergrunds"
+                }
+                Label { text: "Füllfarbe"; visible: optionenLeiste.hatFlaeche }
+                Rectangle {
+                    visible: optionenLeiste.hatFlaeche
+                    width: 28; height: 20; radius: 3
+                    color: fenster.stilFuellfarbe(fenster.werkzeug)
+                    opacity: fenster.stil(fenster.werkzeug).fuellungStufe > 0 ? 1 : 0.35
+                    border.color: "#60000000"
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: { fenster.stilZiel = "fuellung"; stilFarbDialog.selectedColor = fenster.stilFuellfarbe(fenster.werkzeug); stilFarbDialog.open() }
+                    }
+                }
+                Label { text: "Strich"; visible: optionenLeiste.hatFlaeche && fenster.werkzeug !== "textfeld" }
+                ComboBox {
+                    visible: optionenLeiste.hatFlaeche && fenster.werkzeug !== "textfeld"
+                    model: ["durchgezogen", "gestrichelt", "gepunktet"]
+                    currentIndex: fenster.stil(fenster.werkzeug).strichstil || 0
+                    onActivated: (i) => fenster.stilSetzen(fenster.werkzeug, { strichstil: i })
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Strichstil des Rahmens"
+                }
+
+                Label { text: "Anfang"; visible: optionenLeiste.istLinie; font.bold: true }
+                ComboBox {
+                    visible: optionenLeiste.istLinie
+                    model: fenster.linienenden
+                    currentIndex: fenster.linienenden.indexOf(fenster.stil(fenster.werkzeug).anfang)
+                    onActivated: (i) => fenster.stilSetzen(fenster.werkzeug, { anfang: fenster.linienenden[i] })
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Linienende am Anfang"
+                }
+                Label { text: "Ende"; visible: optionenLeiste.istLinie; font.bold: true }
+                ComboBox {
+                    visible: optionenLeiste.istLinie
+                    model: fenster.linienenden
+                    currentIndex: fenster.linienenden.indexOf(fenster.stil(fenster.werkzeug).ende)
+                    onActivated: (i) => fenster.stilSetzen(fenster.werkzeug, { ende: fenster.linienenden[i] })
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Linienende am Ende"
+                }
+                Label { text: "Beschriftung"; visible: optionenLeiste.istLinie }
+                TextField {
+                    visible: optionenLeiste.istLinie
+                    Layout.preferredWidth: 160
+                    placeholderText: "Text über der Linie …"
+                    text: fenster.stil(fenster.werkzeug).beschriftung || ""
+                    onTextEdited: fenster.stilSetzen(fenster.werkzeug, { beschriftung: text })
+                }
+
+                Label { text: "Stempel"; visible: optionenLeiste.istStempel; font.bold: true }
+                ComboBox {
+                    visible: optionenLeiste.istStempel
+                    model: fenster.stempelarten
+                    currentIndex: Math.max(0, fenster.stempelarten.indexOf(fenster.stil("stempel").stempel))
+                    onActivated: (i) => fenster.stilSetzen("stempel", { stempel: fenster.stempelarten[i] })
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Stempelart; Name und Datum/Uhrzeit werden eingetragen"
+                }
+
+                Label { text: "Messen"; visible: optionenLeiste.istMessen; font.bold: true }
+                ComboBox {
+                    visible: optionenLeiste.istMessen
+                    model: ["Abstand", "Fläche"]
+                    currentIndex: fenster.stil("messen").modus === "flaeche" ? 1 : 0
+                    onActivated: (i) => fenster.stilSetzen("messen", { modus: i === 1 ? "flaeche" : "abstand" })
+                }
+                Label { text: "1 cm ="; visible: optionenLeiste.istMessen }
+                TextField {
+                    visible: optionenLeiste.istMessen
+                    Layout.preferredWidth: 56
+                    text: String(fenster.stil("messen").mass).replace(".", ",")
+                    placeholderText: "1"
+                    onEditingFinished: {
+                        var w = parseFloat(text.replace(",", "."))
+                        if (!isNaN(w) && w > 0) fenster.stilSetzen("messen", { mass: w })
+                        text = String(fenster.stil("messen").mass).replace(".", ",")
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Maßstab: reale Länge je Zentimeter auf der Seite (z. B. 0,5 oder 20)"
+                }
+                ComboBox {
+                    visible: optionenLeiste.istMessen
+                    model: ["mm", "cm", "m", "km"]
+                    currentIndex: Math.max(0, ["mm", "cm", "m", "km"].indexOf(fenster.stil("messen").einheit))
+                    onActivated: (i) => fenster.stilSetzen("messen", { einheit: ["mm", "cm", "m", "km"][i] })
+                }
+
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: "Werte gelten für neue Anmerkungen. Vorhandene ändern Sie mit Doppelklick."
+                    opacity: 0.7
+                }
+            }
+        }
+
+        // Acrobat-Anordnung: Werkzeugpalette links neben den Seiten, rechte Leiste für
+        // Bereiche, Seitensteuerung, Drehen, Drucken und Zoom; die Breite der Seitenleiste
+        // lässt sich mit der Maus ziehen
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 0
+
+            SplitView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            orientation: Qt.Horizontal
+
+            Seitenleiste {
             id: seitenleiste
             fenster: fenster
             visible: fenster.leisteSichtbar && (Dokument.seitenzahl > 0 || seitenleiste.ordnerSucheOffen)
@@ -915,9 +1122,20 @@ ApplicationWindow {
             SplitView.minimumWidth: 220
         }
 
-        Flickable {
-            id: ansicht
+        RowLayout {
             SplitView.fillWidth: true
+            SplitView.minimumWidth: 160
+            spacing: 0
+
+            WerkzeugPalette {
+                fenster: fenster
+                visible: Dokument.seitenzahl > 0
+            }
+
+            Flickable {
+            id: ansicht
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             // bleibt bedienbar (Mausrad); beim Zeichnen verhindert preventStealing das Wegziehen
             onWidthChanged: if (fenster.zoomModus !== "") groesseGeaendert.restart()
             onHeightChanged: if (fenster.zoomModus === "seite") groesseGeaendert.restart()
@@ -986,7 +1204,12 @@ ApplicationWindow {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         property var link: null
                         property var anm: null
-                        cursorShape: link ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        // Ziehen zum Verschieben: Vorschau in Pixeln, gesetzt wird beim Loslassen
+                        property var dragAnm: null
+                        property point dragStart
+                        property real dragDx: 0
+                        property real dragDy: 0
+                        cursorShape: link ? Qt.PointingHandCursor : (anm ? Qt.SizeAllCursor : Qt.ArrowCursor)
                         function linkUnter(mx, my) {
                             var t = Dokument.linkBei(blatt.nr, mx / width, my / height)
                             return t ? JSON.parse(t) : null
@@ -998,8 +1221,63 @@ ApplicationWindow {
                         onPositionChanged: (m) => {
                             link = linkUnter(m.x, m.y)
                             anm = link ? null : anmerkungUnter(m.x, m.y)
+                            if (dragAnm) {
+                                dragDx = m.x - dragStart.x
+                                dragDy = m.y - dragStart.y
+                            }
                         }
                         onExited: { link = null; anm = null }
+                        onPressed: (m) => {
+                            if (m.button !== Qt.LeftButton) return
+                            var a = link ? null : anmerkungUnter(m.x, m.y)
+                            if (a) {
+                                if (m.modifiers & Qt.ControlModifier) {
+                                    // Mehrfachauswahl: Strg+Klick nimmt auf oder weg
+                                    var idx = -1
+                                    for (var i = 0; i < fenster.auswahlen.length; i++)
+                                        if (fenster.auswahlen[i].index === a.index && fenster.auswahlen[i].seite === a.seite)
+                                            idx = i
+                                    var neu = fenster.auswahlen.slice()
+                                    if (idx >= 0) {
+                                        neu.splice(idx, 1)
+                                        fenster.auswahl = neu.length ? neu[neu.length - 1] : null
+                                    } else {
+                                        neu.push(a)
+                                        fenster.auswahl = a
+                                    }
+                                    fenster.auswahlen = neu
+                                } else {
+                                    fenster.auswahl = a
+                                    fenster.auswahlen = [a]
+                                }
+                                dragAnm = a
+                                dragStart = Qt.point(m.x, m.y)
+                                dragDx = 0
+                                dragDy = 0
+                            } else {
+                                fenster.auswahl = null
+                                fenster.auswahlen = []
+                            }
+                        }
+                        onReleased: (m) => {
+                            if (dragAnm) {
+                                if (Math.abs(dragDx) + Math.abs(dragDy) > 3) {
+                                    // die ganze Auswahl verschieben; hohe Indizes zuerst,
+                                    // damit der Neuaufbau die übrigen nicht ungültig macht
+                                    var liste = fenster.auswahlen.slice().sort(function(x, y) {
+                                        return (y.seite - x.seite) || (y.index - x.index)
+                                    })
+                                    for (var i = 0; i < liste.length; i++)
+                                        Dokument.verschieben(liste[i].seite, liste[i].index, dragDx / width, dragDy / height)
+                                    meldung(liste.length > 1 ? liste.length + " Anmerkungen verschoben" : "")
+                                    fenster.auswahl = null
+                                    fenster.auswahlen = []
+                                }
+                                dragAnm = null
+                                dragDx = 0
+                                dragDy = 0
+                            }
+                        }
                         onClicked: (m) => {
                             if (m.button === Qt.RightButton) { fenster.kontextSeite = blatt.nr; kontextMenue.popup(); return }
                             var l = linkUnter(m.x, m.y)
@@ -1025,7 +1303,8 @@ ApplicationWindow {
                         property point ende
                         property bool zieht: false
                         property var loeschKandidat: null
-                        readonly property bool rahmenWerkzeug: ["rechteck", "ellipse", "textfeld", "bild"].indexOf(fenster.werkzeug) >= 0
+                        readonly property bool rahmenWerkzeug: ["rechteck", "ellipse", "textfeld", "bild",
+                                                                 "stempel", "messen"].indexOf(fenster.werkzeug) >= 0
                         readonly property bool linienWerkzeug: fenster.werkzeug === "linie" || fenster.werkzeug === "pfeil"
 
                         // Endpunkt beim Ziehen; mit Shift: Linien in 45°-Schritten, Rechteck/Ellipse quadratisch
@@ -1043,13 +1322,30 @@ ApplicationWindow {
                             }
                             return Qt.point(m.x, m.y)
                         }
-                        readonly property bool textWerkzeug: ["hervorheben", "unterstreichen", "durchstreichen"].indexOf(fenster.werkzeug) >= 0
+                        readonly property bool textWerkzeug: ["hervorheben", "unterstreichen", "durchstreichen",
+                                                               "ersetzen"].indexOf(fenster.werkzeug) >= 0
 
                         function rel(p) { return { x: p.x / width, y: p.y / height } }
 
                         function auftrag(extra) {
-                            var a = { art: fenster.werkzeug, seite: blatt.nr, farbe: fenster.aktuelleFarbe(),
-                                      breite: fenster.stiftBreite, groesse: fenster.schriftGroesse }
+                            var w = fenster.werkzeug
+                            var s = fenster.stil(w)
+                            var a = { art: w, seite: blatt.nr, farbe: fenster.aktuelleFarbe(),
+                                      breite: fenster.stiftBreite, groesse: fenster.schriftGroesse,
+                                      rahmen: s.rahmen, rahmenfarbe: fenster.stilRahmenfarbe(w),
+                                      fuellung: fenster.stilFuellung(w) }
+                            if (w === "linie" || w === "pfeil") {
+                                a.anfang = s.anfang
+                                a.ende = s.ende
+                                a.beschriftung = s.beschriftung || ""
+                            }
+                            if (w === "stempel") a.stempel = s.stempel
+                            if (w === "rechteck" || w === "ellipse") a.strichstil = s.strichstil || 0
+                            if (w === "messen") {
+                                a.flaeche = s.modus === "flaeche"
+                                a.mass = s.mass
+                                a.einheit = s.einheit
+                            }
                             for (var k in extra) a[k] = extra[k]
                             return a
                         }
@@ -1192,6 +1488,30 @@ ApplicationWindow {
                                     if (ebene.strich.length > 1)
                                         fenster.meldung(Dokument.anlegen(JSON.stringify(ebene.auftrag({ striche: [ebene.strich] }))))
                                     ebene.strich = []
+                                } else if (w === "ersetzen") {
+                                    // Text markieren wie beim Hervorheben, dann den Ersatztext abfragen
+                                    var ersatzStart = ebene.rel(ebene.start), ersatzEnde = ebene.rel(ebene.ende)
+                                    if (ebene.auswahl.length > 0 || Math.abs(ebene.ende.x - ebene.start.x) > 2) {
+                                        fenster.texteingabe("Text ersetzen (alter Text wird durchgestrichen)", "", true, function(t) {
+                                            fenster.meldung(Dokument.anlegen(JSON.stringify(
+                                                ebene.auftrag({ von: ersatzStart, bis: ersatzEnde, text: t }))))
+                                        })
+                                    }
+                                    ebene.auswahl = []
+                                } else if (w === "einfuegen") {
+                                    fenster.texteingabe("Text einfügen", "", true, function(t) {
+                                        if (t.trim() === "") return
+                                        fenster.meldung(Dokument.anlegen(JSON.stringify(
+                                            ebene.auftrag({ a: ebene.rel(ebene.ende), text: t }))))
+                                    })
+                                } else if (w === "anhang") {
+                                    fenster.anhangAuftrag = ebene.auftrag({ a: ebene.rel(ebene.ende) })
+                                    anhangDialog.open()
+                                } else if (w === "stempel") {
+                                    fenster.meldung(Dokument.anlegen(JSON.stringify(ebene.rahmenAuftrag())))
+                                } else if (w === "messen") {
+                                    if (Math.abs(ebene.ende.x - ebene.start.x) > 4 || Math.abs(ebene.ende.y - ebene.start.y) > 4)
+                                        fenster.meldung(Dokument.anlegen(JSON.stringify(ebene.rahmenAuftrag())))
                                 } else if (ebene.textWerkzeug) {
                                     var start = ebene.rel(ebene.start), ende = ebene.rel(ebene.ende)
                                     if (ebene.auswahl.length > 0 || Math.abs(ebene.ende.x - ebene.start.x) > 2)
@@ -1243,6 +1563,117 @@ ApplicationWindow {
                         color: "#22d00000"
                         border.color: "#d00000"
                         radius: 2
+                    }
+
+                    // Auswahlrahmen und Griffe zum Verschieben und Größenändern (Werkzeug Hand)
+                    Item {
+                        id: griffe
+                        visible: fenster.werkzeug === "hand" && fenster.auswahl !== null
+                                 && fenster.auswahl.seite === blatt.nr
+                        readonly property var r: fenster.auswahl ? fenster.auswahl.rect : ({ x: 0, y: 0, b: 0, h: 0 })
+                        readonly property real dx: maus.dragDx
+                        readonly property real dy: maus.dragDy
+                        readonly property bool hatEcken: {
+                            if (!fenster.auswahl) return false
+                            var t = fenster.auswahl.typ
+                            return ["Rechteck", "Ellipse", "Textfeld", "Bild", "Flächenmessung"].indexOf(t) >= 0
+                                   || fenster.stempelarten.indexOf(t) >= 0
+                        }
+                        readonly property bool hatEnden: {
+                            if (!fenster.auswahl) return false
+                            return ["Linie", "Pfeil", "Abstandsmessung"].indexOf(fenster.auswahl.typ) >= 0
+                                   && fenster.auswahl.geo
+                        }
+
+                        // Rahmen aller ausgewählten Anmerkungen dieser Seite (Mehrfachauswahl)
+                        Repeater {
+                            model: fenster.auswahlen.filter(function(x) { return x.seite === blatt.nr })
+                            delegate: Rectangle {
+                                required property var modelData
+                                x: modelData.rect.x * blatt.width - 2
+                                y: modelData.rect.y * blatt.height - 2
+                                width: modelData.rect.b * blatt.width + 4
+                                height: modelData.rect.h * blatt.height + 4
+                                color: "transparent"
+                                border.color: "#603399ff"
+                                border.width: 1
+                            }
+                        }
+
+                        Rectangle {
+                            x: griffe.r.x * blatt.width + griffe.dx - 3
+                            y: griffe.r.y * blatt.height + griffe.dy - 3
+                            width: griffe.r.b * blatt.width + 6
+                            height: griffe.r.h * blatt.height + 6
+                            color: "transparent"
+                            border.color: "#803399ff"
+                            border.width: 2
+                        }
+
+                        // vier Eckgriffe zum Größenändern
+                        Repeater {
+                            model: griffe.hatEcken ? [{ nx: 0, ny: 0 }, { nx: 1, ny: 0 }, { nx: 0, ny: 1 }, { nx: 1, ny: 1 }] : []
+                            delegate: Rectangle {
+                                required property var modelData
+                                x: griffe.r.x * blatt.width + modelData.nx * griffe.r.b * blatt.width - 5
+                                y: griffe.r.y * blatt.height + modelData.ny * griffe.r.h * blatt.height - 5
+                                width: 10
+                                height: 10
+                                color: "#803399ff"
+                                border.color: "white"
+                                border.width: 1
+                                MouseArea {
+                                    anchors.fill: parent
+                                    preventStealing: true
+                                    cursorShape: modelData.nx === modelData.ny ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
+                                    onReleased: (m) => {
+                                        var ziel = mapToItem(blatt, m.x, m.y)
+                                        var r = fenster.auswahl.rect
+                                        var x0 = r.x * blatt.width, y0 = r.y * blatt.height
+                                        var x1 = x0 + r.b * blatt.width, y1 = y0 + r.h * blatt.height
+                                        if (modelData.nx === 0) x0 = ziel.x; else x1 = ziel.x
+                                        if (modelData.ny === 0) y0 = ziel.y; else y1 = ziel.y
+                                        var ax = Math.min(x0, x1) / blatt.width, ay = Math.min(y0, y1) / blatt.height
+                                        var bx = Math.max(x0, x1) / blatt.width, by = Math.max(y0, y1) / blatt.height
+                                        if ((bx - ax) * blatt.width > 6 && (by - ay) * blatt.height > 6) {
+                                            fenster.meldung(Dokument.geometrie(fenster.auswahl.seite, fenster.auswahl.index,
+                                                                                ax, ay, bx, by))
+                                            fenster.auswahl = null
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // zwei Endgriffe für Linien und Bemaßungen
+                        Repeater {
+                            model: griffe.hatEnden ? ["a", "b"] : []
+                            delegate: Rectangle {
+                                required property string modelData
+                                readonly property var punkt: fenster.auswahl.geo[modelData]
+                                x: punkt.x * blatt.width - 6
+                                y: punkt.y * blatt.height - 6
+                                width: 12
+                                height: 12
+                                radius: 6
+                                color: "#803399ff"
+                                border.color: "white"
+                                MouseArea {
+                                    anchors.fill: parent
+                                    preventStealing: true
+                                    cursorShape: Qt.SizeAllCursor
+                                    onReleased: (m) => {
+                                        var ziel = mapToItem(blatt, m.x, m.y)
+                                        var g = fenster.auswahl.geo
+                                        var a = modelData === "a" ? { x: ziel.x / blatt.width, y: ziel.y / blatt.height } : g.a
+                                        var b = modelData === "b" ? { x: ziel.x / blatt.width, y: ziel.y / blatt.height } : g.b
+                                        fenster.meldung(Dokument.geometrie(fenster.auswahl.seite, fenster.auswahl.index,
+                                                                            a.x, a.y, b.x, b.y))
+                                        fenster.auswahl = null
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1309,7 +1740,14 @@ ApplicationWindow {
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
         }
+        }
 
+        }
+
+            RechtsLeiste {
+                id: rechtsLeiste
+                fenster: fenster
+            }
         }
 
         Rectangle {
@@ -1317,9 +1755,17 @@ ApplicationWindow {
             Layout.preferredHeight: statusText.implicitHeight + 8
             color: palette.window
             Label {
+                id: versionText
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: parent.right
                 anchors.rightMargin: 8
+                text: "Version " + Dokument.version()
+                color: palette.placeholderText
+            }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: versionText.left
+                anchors.rightMargin: 16
                 // nur sichtbar, wenn eine Schutzmaßnahme ausnahmsweise nicht greift (Normalfall: nichts anzeigen)
                 readonly property string netz: Dokument.netzsperre()
                 readonly property string ausfuehren: Dokument.ausfuehrsperre()
@@ -1428,6 +1874,41 @@ ApplicationWindow {
         case "anlegen": { var f = Dokument.anlegen(arg); console.log("anlegen " + (f ? "FEHLER " + f : "ok")); break }
         case "auswahl": { var w = arg.split(","); console.log("Auswahl: " + Dokument.textAuswahl(parseInt(w[0]) - 1, parseFloat(w[1]), parseFloat(w[2]), parseFloat(w[3]), parseFloat(w[4])).slice(0, 300)); break }
         case "anmerkungen": console.log("Anmerkungen: " + Dokument.anmerkungenJson()); break
+        case "eigenschaften": {
+            // Eigenschaften-Dialog für Anmerkung i öffnen (Test)
+            var l = JSON.parse(Dokument.anmerkungenJson())
+            if (parseInt(arg) < l.length) eigenschaftenDialog.oeffnen(l[parseInt(arg)])
+            else console.log("Keine Anmerkung " + arg)
+            break
+        }
+        case "dialogok": {
+            // offenen Eigenschaften-Dialog bestätigen (Test)
+            if (eigenschaftenDialog.opened) { eigenschaftenDialog.accept(); console.log("Dialog bestätigt") }
+            else console.log("Kein Dialog offen")
+            break
+        }
+        case "verschieben": {
+            // verschieben:seite,index,dx,dy (Anteile der Seite)
+            var w = arg.split(",")
+            console.log("Verschieben: " + (Dokument.verschieben(parseInt(w[0]) - 1, parseInt(w[1]),
+                                                                 parseFloat(w[2]), parseFloat(w[3])) || "ok"))
+            break
+        }
+        case "geometrie": {
+            // geometrie:seite,index,ax,ay,bx,by (Anzeige-Koordinaten)
+            var w = arg.split(",")
+            console.log("Geometrie: " + (Dokument.geometrie(parseInt(w[0]) - 1, parseInt(w[1]), parseFloat(w[2]),
+                                                             parseFloat(w[3]), parseFloat(w[4]), parseFloat(w[5])) || "ok"))
+            break
+        }
+        case "drucken": {
+            // drucken:ziel,von,bis,markierungen(0/1),exemplare; ziel = PDF-Ausgabedatei
+            var w = arg.split(",")
+            var o = JSON.stringify({ titel: Dokument.titel, von: parseInt(w[1]), bis: parseInt(w[2]),
+                                     markierungen: w[3] === "1", exemplare: parseInt(w[4] || "1") })
+            console.log("Drucken: " + (Dokument.drucken("", w[0], o) || "ok"))
+            break
+        }
         case "gliederung": console.log("Gliederung: " + Dokument.gliederungJson().slice(0, 400)); break
         case "rueckgaengig": console.log("Rückgängig: " + (Dokument.rueckgaengig() || "ok")); break
         case "speichern": console.log("Speichern: " + (Dokument.speichern(arg) || "ok") + ", geändert " + Dokument.geaendert); break

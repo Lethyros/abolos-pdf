@@ -14,7 +14,12 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 # RustSec-Datenbank; Sicherheitslücken führen immer zum Fehler
 unmaintained = "all"
 yanked = "deny"
-ignore = []
+ignore = [
+    # RUSTSEC-2026-0543 (chrono nicht mehr gepflegt): keine Schwachstelle, sondern ein
+    # Wartungshinweis. chrono wird von pdfium-render 0.9.4 benötigt und hier nur für
+    # Datumsumformatierung genutzt; ein Wechsel folgt, sobald pdfium-render umstellt.
+    { id = "RUSTSEC-2026-0543", reason = "nur Wartungshinweis, benötigt von pdfium-render 0.9.4" },
+]
 
 [licenses]
 # nur freizügige Lizenzen, die mit GPL-3.0-or-later vereinbar sind

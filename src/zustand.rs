@@ -201,6 +201,26 @@ pub fn ungedreht(x: f64, y: f64, grad: i32) -> (f64, f64) {
     }
 }
 
+/// Punkt der ungedrehten Seite (relativ) in die gedrehte Anzeige; Umkehrung von `ungedreht`
+pub fn gedreht_punkt(x: f64, y: f64, grad: i32) -> (f64, f64) {
+    match grad.rem_euclid(360) {
+        90 => (1.0 - y, x),
+        180 => (1.0 - x, 1.0 - y),
+        270 => (y, 1.0 - x),
+        _ => (x, y),
+    }
+}
+
+/// Verschiebung aus der gedrehten Anzeige zurück in den ungedrehten Raum (ohne Versatz)
+pub fn ungedreht_delta(dx: f64, dy: f64, grad: i32) -> (f64, f64) {
+    match grad.rem_euclid(360) {
+        90 => (dy, -dx),
+        180 => (-dx, -dy),
+        270 => (-dy, dx),
+        _ => (dx, dy),
+    }
+}
+
 /// Suchtreffer, sortiert nach Seite und Lage auf der Seite
 pub struct Suche {
     pub generation: u64,
@@ -341,6 +361,22 @@ mod tests {
             let r = gedreht(RelRect { x: 0.2, y: 0.3, b: 0.0, h: 0.0 }, grad);
             let (x, y) = ungedreht(r.x as f64, r.y as f64, grad);
             assert!((x - 0.2).abs() < 1e-6 && (y - 0.3).abs() < 1e-6, "{grad}°: {x} {y}");
+            // und die Umkehrung für Punkte
+            let (u, v) = gedreht_punkt(0.2, 0.3, grad);
+            let (x, y) = ungedreht(u, v, grad);
+            assert!((x - 0.2).abs() < 1e-6 && (y - 0.3).abs() < 1e-6, "{grad}°: {x} {y}");
+            // wie das Rechteck: Punkt = Rechteck ohne Breite und Höhe
+            assert!((u - r.x as f64).abs() < 1e-6 && (v - r.y as f64).abs() < 1e-6, "{grad}°: {u} {v}");
+        }
+    }
+
+    #[test]
+    fn delta_folgt_punktverschiebung() {
+        for grad in [0, 90, 180, 270] {
+            let (x0, y0) = ungedreht(0.5, 0.5, grad);
+            let (x1, y1) = ungedreht(0.6, 0.55, grad);
+            let (dx, dy) = ungedreht_delta(0.1, 0.05, grad);
+            assert!((x1 - x0 - dx).abs() < 1e-9 && (y1 - y0 - dy).abs() < 1e-9, "{grad}°: {dx} {dy}");
         }
     }
 

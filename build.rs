@@ -88,8 +88,15 @@ fn main() {
         "qml/TastenDialog.qml",
         "qml/Seitenleiste.qml",
         "qml/HilfeFenster.qml",
+        "qml/EigenschaftenDialog.qml",
+        "qml/DruckDialog.qml",
+        "qml/WerkzeugPalette.qml",
+        "qml/RechtsLeiste.qml",
     ]))
     .qt_module("Quick")
+    .qt_module("PrintSupport")
+    .include_dir("cpp")
+    .cpp_file("cpp/drucker.cpp")
     .files(["src/dokument.rs", "src/hilfe.rs", "src/seite.rs", "src/tasten.rs"])
     .build();
 }

@@ -11,6 +11,23 @@ pub mod qobject {
         type QString = cxx_qt_lib::QString;
     }
 
+    // Druck-Schnittstelle (cpp/drucker.cpp): QPrinter ist nicht über cxx-qt-lib erreichbar
+    unsafe extern "C++" {
+        include!("drucker.h");
+        // Druckernamen, einer je Zeile; der letzte Eintrag ist „Als PDF-Datei …“
+        fn drucker_liste() -> QString;
+        // Seiten drucken; `ziel` nicht leer: als PDF-Datei statt an einen Drucker
+        fn drucke_seiten(
+            drucker: &QString,
+            titel: &QString,
+            ziel: &QString,
+            exemplare: i32,
+            breiten: &[i32],
+            hoehen: &[i32],
+            daten: &[u8],
+        ) -> QString;
+    }
+
     #[auto_cxx_name]
     unsafe extern "RustQt" {
         #[qobject]
@@ -53,6 +70,10 @@ pub mod qobject {
         /// Datei von der Kommandozeile
         #[qinvokable]
         fn start_pfad(self: &Dokument) -> QString;
+
+        /// Versionsnummer des Programms (für die Statusleiste)
+        #[qinvokable]
+        fn version(self: &Dokument) -> QString;
 
         /// Pfad und URL umrechnen (Dateidialoge); unter Windows mit Laufwerk und "\\"
         #[qinvokable]
@@ -187,6 +208,66 @@ pub mod qobject {
         fn rueckgaengig(self: Pin<&mut Dokument>) -> QString;
         #[qinvokable]
         fn inhalt_setzen(self: Pin<&mut Dokument>, seite: i32, index: i32, text: &QString) -> QString;
+
+        /// Eigenschaften einer Anmerkung ändern (JSON wie `anmerkung_json`, nur geänderte Felder)
+        #[qinvokable]
+        fn eigenschaften_setzen(self: Pin<&mut Dokument>, seite: i32, index: i32, eigenschaften: &QString) -> QString;
+
+        /// Eingebettete Datei eines Anhangs in eine Datei schreiben
+        #[qinvokable]
+        fn anhang_speichern(self: &Dokument, seite: i32, index: i32, pfad: &QString) -> QString;
+
+        /// Zuletzt rückgängig gemachte Anmerkung wieder anlegen
+        #[qinvokable]
+        fn wiederholen(self: Pin<&mut Dokument>) -> QString;
+
+        /// Kommentarzusammenfassung als eigenes PDF speichern
+        #[qinvokable]
+        fn zusammenfassung_pdf(self: &Dokument, pfad: &QString) -> QString;
+
+        /// Kommentare als XFDF exportieren (Austausch mit anderen Programmen)
+        #[qinvokable]
+        fn xfdf_exportieren(self: &Dokument, pfad: &QString) -> QString;
+
+        /// Anmerkung verschieben; dx, dy als Anteil der Seite aus der Anzeige
+        #[qinvokable]
+        fn verschieben(self: Pin<&mut Dokument>, seite: i32, index: i32, dx: f64, dy: f64) -> QString;
+
+        /// Ecken bzw. Endpunkte einer Anmerkung setzen (Anzeige-Koordinaten 0..1)
+        #[qinvokable]
+        fn geometrie(self: Pin<&mut Dokument>, seite: i32, index: i32, ax: f64, ay: f64, bx: f64, by: f64) -> QString;
+
+        /// Stil einer Anmerkung auslesen (Kopieren); Fehler, wenn sie keinen hat
+        #[qinvokable]
+        fn stil_holen(self: &Dokument, seite: i32, index: i32) -> QString;
+
+        /// Kopierte Anmerkung einfügen (Stil-JSON, Kommentar, Versatz in Anteilen der Seite)
+        #[qinvokable]
+        fn einfuegen(
+            self: Pin<&mut Dokument>,
+            seite: i32,
+            stil: &QString,
+            kommentar: &QString,
+            dx: f64,
+            dy: f64,
+        ) -> QString;
+
+        /// Antwort auf eine Anmerkung hinzufügen (Thread)
+        #[qinvokable]
+        fn antwort_hinzufuegen(self: Pin<&mut Dokument>, seite: i32, index: i32, text: &QString) -> QString;
+
+        /// XFDF importieren; meldet die Zahl der übernommenen Anmerkungen
+        #[qinvokable]
+        fn xfdf_importieren(self: Pin<&mut Dokument>, pfad: &QString) -> QString;
+
+        /// Druckernamen, einer je Zeile
+        #[qinvokable]
+        fn drucker_liste(self: &Dokument) -> QString;
+
+        /// Seiten drucken; `ziel` nicht leer: als PDF-Datei statt an einen Drucker.
+        /// `optionen` ist JSON: titel, exemplare, von, bis, markierungen
+        #[qinvokable]
+        fn drucken(self: &Dokument, drucker: &QString, ziel: &QString, optionen: &QString) -> QString;
         /// alle Anmerkungen als JSON-Liste
         #[qinvokable]
         fn anmerkungen_json(self: &Dokument) -> QString;
@@ -333,6 +414,10 @@ impl qobject::Dokument {
 
     fn start_pfad(&self) -> QString {
         START_PFAD.get().map(QString::from).unwrap_or_default()
+    }
+
+    fn version(&self) -> QString {
+        QString::from(env!("CARGO_PKG_VERSION"))
     }
 
     fn datei_url(&self, pfad: &QString) -> QString {
@@ -887,19 +972,38 @@ fn rect_json(r: engine::RelRect) -> serde_json::Value {
 
 fn anmerkung_json(a: &bearbeiten::Anmerkung) -> serde_json::Value {
     let r = zustand::gedreht(a.rect, zustand::drehung_von(a.seite));
-    let farbe = a.farbe.map(|f| format!("#{:02x}{:02x}{:02x}", f[0], f[1], f[2]));
-    json!({"seite": a.seite, "index": a.index, "typ": a.typ, "rect": rect_json(r), "farbe": farbe,
-           "inhalt": a.inhalt, "autor": a.autor, "datum": a.datum})
+    // Farben als #aarrggbb, wie QML sie liest und `json_farbe` sie parst
+    let als_farbe = |f: bearbeiten::Farbe| format!("#{:02x}{:02x}{:02x}{:02x}", f[3], f[0], f[1], f[2]);
+    // Geometrie (Ecken bzw. Endpunkte) in Anzeige-Koordinaten
+    let geo = a.geo.map(|(p, q)| {
+        let (px, py) = zustand::gedreht_punkt(p.0 as f64, p.1 as f64, zustand::drehung_von(a.seite));
+        let (qx, qy) = zustand::gedreht_punkt(q.0 as f64, q.1 as f64, zustand::drehung_von(a.seite));
+        json!({"a": {"x": px, "y": py}, "b": {"x": qx, "y": qy}})
+    });
+    json!({"seite": a.seite, "index": a.index, "typ": a.typ, "rect": rect_json(r),
+           "farbe": a.farbe.map(als_farbe), "rahmenfarbe": a.rahmenfarbe.map(als_farbe),
+           "rahmen": a.rahmen, "fuellung": a.fuellung.map(als_farbe), "strichstil": a.strichstil,
+           "anfang": a.anfang.map(|e| e.name()), "ende": a.ende.map(|e| e.name()),
+           "geo": geo,
+           "status": a.status, "haken": a.haken,
+           "antworten": a.antworten.iter().map(|r| json!({"autor": r.autor, "zeit": r.zeit, "text": r.text})).collect::<Vec<_>>(),
+           "inhalt": a.inhalt, "autor": a.autor, "datum": a.datum, "gesperrt": a.gesperrt})
 }
 
 fn auftrag_lesen(text: &str) -> Result<bearbeiten::Bearbeitung, String> {
-    use bearbeiten::{Bearbeitung, Markierung};
+    use bearbeiten::{Bearbeitung, LinienEnde, Markierung};
     let v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let seite = v["seite"].as_i64().ok_or("seite fehlt")? as i32;
     let p = |name: &str| json_punkt(seite, &v[name]);
     let farbe = json_farbe(&v["farbe"]);
     let breite = v["breite"].as_f64().unwrap_or(2.0) as f32;
     let text_von = |name: &str| v[name].as_str().unwrap_or("").to_string();
+    // Ansichtsdrehung: Text und Bilder folgen dem gezogenen Rahmen
+    let drehung = zustand::drehung_von(seite);
+    let rahmenfarbe = if v["rahmenfarbe"].is_null() { farbe } else { json_farbe(&v["rahmenfarbe"]) };
+    let rahmen = v["rahmen"].as_f64().unwrap_or(0.6) as f32;
+    // heller Hintergrund mit halber Deckkraft: auf bedrucktem Text lesbar
+    let fuellung = if v["fuellung"].is_null() { [255, 255, 240, 230] } else { json_farbe(&v["fuellung"]) };
     Ok(match v["art"].as_str().unwrap_or("") {
         art @ ("hervorheben" | "unterstreichen" | "durchstreichen" | "wellenlinie") => Bearbeitung::Markieren {
             seite,
@@ -932,10 +1036,39 @@ fn auftrag_lesen(text: &str) -> Result<bearbeiten::Bearbeitung, String> {
             breite,
         },
         art @ ("rechteck" | "ellipse") => {
-            Bearbeitung::Form { seite, ellipse: art == "ellipse", a: p("a"), b: p("b"), farbe, breite }
+            let fuellung = if v["fuellung"].is_null() { [0, 0, 0, 0] } else { fuellung };
+            Bearbeitung::Form {
+                seite,
+                ellipse: art == "ellipse",
+                a: p("a"),
+                b: p("b"),
+                farbe,
+                breite,
+                fuellung,
+                strichstil: v["strichstil"].as_f64().unwrap_or(0.0) as u8,
+            }
         }
         art @ ("linie" | "pfeil") => {
-            Bearbeitung::Linie { seite, a: p("a"), b: p("b"), pfeil: art == "pfeil", farbe, breite }
+            let pfeil = art == "pfeil";
+            // Pfeil ohne eigene Angabe bekommt die geschlossene Spitze am Ende
+            let ende = v["ende"].as_str().map(LinienEnde::aus_name).unwrap_or(if pfeil {
+                LinienEnde::GeschlossenerPfeil
+            } else {
+                LinienEnde::Keins
+            });
+            Bearbeitung::Linie {
+                seite,
+                a: p("a"),
+                b: p("b"),
+                pfeil,
+                farbe,
+                breite,
+                groesse: v["groesse"].as_f64().unwrap_or(11.0) as f32,
+                anfang: v["anfang"].as_str().map(LinienEnde::aus_name).unwrap_or_default(),
+                ende,
+                beschriftung: text_von("beschriftung"),
+                drehung,
+            }
         }
         "notiz" => Bearbeitung::Notiz { seite, punkt: p("a"), text: text_von("text"), farbe },
         "textfeld" => Bearbeitung::Textfeld {
@@ -945,8 +1078,34 @@ fn auftrag_lesen(text: &str) -> Result<bearbeiten::Bearbeitung, String> {
             text: text_von("text"),
             farbe,
             groesse: v["groesse"].as_f64().unwrap_or(12.0) as f32,
+            drehung,
+            rahmenfarbe,
+            rahmen,
+            fuellung,
         },
-        "bild" => Bearbeitung::Bild { seite, a: p("a"), b: p("b"), pfad: als_pfad(&QString::from(&text_von("pfad"))) },
+        "bild" => Bearbeitung::Bild {
+            seite,
+            a: p("a"),
+            b: p("b"),
+            pfad: als_pfad(&QString::from(&text_von("pfad"))),
+            drehung,
+        },
+        "ersetzen" => Bearbeitung::Ersetzen { seite, von: p("von"), bis: p("bis"), text: text_von("text"), farbe },
+        "einfuegen" => Bearbeitung::Einfuegen { seite, punkt: p("a"), text: text_von("text"), farbe },
+        "stempel" => Bearbeitung::Stempel { seite, a: p("a"), b: p("b"), art: text_von("stempel"), farbe, drehung },
+        "anhang" => Bearbeitung::Anhang { seite, punkt: p("a"), pfad: als_pfad(&QString::from(&text_von("pfad"))) },
+        "messen" => Bearbeitung::Messen {
+            seite,
+            a: p("a"),
+            b: p("b"),
+            flaeche: v["flaeche"].as_bool().unwrap_or(false),
+            mass: v["mass"].as_f64().unwrap_or(1.0) as f32,
+            einheit: text_von("einheit"),
+            farbe,
+            breite,
+            groesse: v["groesse"].as_f64().unwrap_or(11.0) as f32,
+            drehung,
+        },
         andere => return Err(format!("unbekannte Art: {andere}")),
     })
 }
@@ -982,7 +1141,13 @@ impl qobject::Dokument {
             Ok(a) => a,
             Err(e) => return QString::from(&e),
         };
-        let ergebnis = engine::engine().and_then(|e| e.ausfuehren(move |stand| bearbeiten::anlegen(stand, auftrag)));
+        let ergebnis = engine::engine().and_then(|e| {
+            e.ausfuehren(move |stand| {
+                // eine neue Anmerkung macht Wiederholen hinfällig
+                stand.wiederholen.clear();
+                bearbeiten::anlegen(stand, auftrag)
+            })
+        });
         match ergebnis.and_then(|r| r) {
             Ok(seite) => {
                 self.geaendert_melden(Some(seite), true);
@@ -1021,6 +1186,237 @@ impl qobject::Dokument {
         let text = String::from(text);
         let ergebnis = engine::engine().and_then(|e| {
             e.ausfuehren(move |stand| bearbeiten::inhalt_setzen(stand, seite, index.max(0) as usize, &text))
+        });
+        match ergebnis.and_then(|r| r) {
+            Ok(()) => {
+                self.geaendert_melden(Some(seite), true);
+                QString::default()
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn eigenschaften_setzen(self: Pin<&mut Self>, seite: i32, index: i32, eigenschaften: &QString) -> QString {
+        let text = String::from(eigenschaften);
+        let ergebnis = engine::engine().and_then(|e| {
+            e.ausfuehren(move |stand| {
+                let v: serde_json::Value = serde_json::from_str(&text).map_err(|f| f.to_string())?;
+                let farbe = |name: &str| if v[name].is_null() { None } else { Some(json_farbe(&v[name])) };
+                let e = bearbeiten::Eigenschaften {
+                    farbe: farbe("farbe"),
+                    rahmenfarbe: farbe("rahmenfarbe"),
+                    rahmen: v["rahmen"].as_f64().map(|b| b as f32),
+                    fuellung: farbe("fuellung"),
+                    strichstil: v["strichstil"].as_f64().map(|n| n as u8),
+                    inhalt: v["inhalt"].as_str().map(str::to_string),
+                    autor: v["autor"].as_str().map(str::to_string),
+                    betreff: v["betreff"].as_str().map(str::to_string),
+                    gesperrt: v["gesperrt"].as_bool(),
+                    anfang: v["anfang"].as_str().map(bearbeiten::LinienEnde::aus_name),
+                    ende: v["ende"].as_str().map(bearbeiten::LinienEnde::aus_name),
+                    status: v["status"].as_str().map(str::to_string),
+                    haken: v["haken"].as_bool(),
+                };
+                bearbeiten::eigenschaften(stand, seite, index.max(0) as usize, e)
+            })
+        });
+        match ergebnis.and_then(|r| r) {
+            Ok(()) => {
+                self.geaendert_melden(Some(seite), true);
+                QString::default()
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn anhang_speichern(&self, seite: i32, index: i32, pfad: &QString) -> QString {
+        let ziel = als_pfad(pfad);
+        let ergebnis = engine::engine().and_then(|e| {
+            e.ausfuehren(move |stand| {
+                let d = stand.dok.as_ref().ok_or_else(|| "kein Dokument offen".to_string())?;
+                bearbeiten::anhang_lesen(d, seite, index.max(0) as usize)
+                    .ok_or_else(|| "kein Anhang an dieser Stelle".to_string())
+            })
+        });
+        match ergebnis.and_then(|r| r) {
+            Ok((name, daten)) => match std::fs::write(&ziel, &daten) {
+                Ok(()) => {
+                    let _ = name;
+                    QString::default()
+                }
+                Err(e) => QString::from(&format!("{}: {e}", ziel.display())),
+            },
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn wiederholen(self: Pin<&mut Self>) -> QString {
+        let ergebnis =
+            engine::engine().and_then(|e| e.ausfuehren(|stand| (bearbeiten::wiederholen(stand), stand.geaendert)));
+        match ergebnis {
+            Ok((Ok(Some(seite)), geaendert)) => {
+                self.geaendert_melden(Some(seite), geaendert);
+                QString::default()
+            }
+            Ok((Ok(None), _)) => QString::from("Nichts wiederherzustellen"),
+            Ok((Err(e), _)) | Err(e) => QString::from(&e),
+        }
+    }
+
+    fn zusammenfassung_pdf(&self, pfad: &QString) -> QString {
+        let ziel = als_pfad(pfad);
+        let titel = String::from(self.titel());
+        let liste = self.mit_anmerkungen(|l| l.to_vec());
+        let ergebnis = engine::engine()
+            .and_then(|e| e.ausfuehren(move |stand| crate::ausfuhr::zusammenfassung(stand, &ziel, &titel, &liste)));
+        match ergebnis.and_then(|r| r) {
+            Ok(()) => QString::default(),
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn xfdf_exportieren(&self, pfad: &QString) -> QString {
+        let ziel = als_pfad(pfad);
+        let dokument = String::from(self.pfad());
+        let liste = self.mit_anmerkungen(|l| l.to_vec());
+        match crate::ausfuhr::xfdf(&ziel, &dokument, &liste) {
+            Ok(()) => QString::default(),
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn verschieben(self: Pin<&mut Self>, seite: i32, index: i32, dx: f64, dy: f64) -> QString {
+        // Anzeige-Delta zurück in die gerenderte Seite (Ansichtsdrehung abziehen)
+        let (dx, dy) = zustand::ungedreht_delta(dx, dy, zustand::drehung_von(seite));
+        let ergebnis = engine::engine().and_then(|e| {
+            e.ausfuehren(move |stand| {
+                bearbeiten::verschieben(stand, seite, index.max(0) as usize, dx as f32, dy as f32)
+            })
+        });
+        match ergebnis.and_then(|r| r) {
+            Ok(()) => {
+                self.geaendert_melden(Some(seite), true);
+                QString::default()
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn geometrie(self: Pin<&mut Self>, seite: i32, index: i32, ax: f64, ay: f64, bx: f64, by: f64) -> QString {
+        let a = seitenpunkt(seite, ax, ay);
+        let b = seitenpunkt(seite, bx, by);
+        let ergebnis = engine::engine()
+            .and_then(|e| e.ausfuehren(move |stand| bearbeiten::geometrie(stand, seite, index.max(0) as usize, a, b)));
+        match ergebnis.and_then(|r| r) {
+            Ok(()) => {
+                self.geaendert_melden(Some(seite), true);
+                QString::default()
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn antwort_hinzufuegen(self: Pin<&mut Self>, seite: i32, index: i32, text: &QString) -> QString {
+        let text = String::from(text);
+        let ergebnis = engine::engine().and_then(|e| {
+            e.ausfuehren(move |stand| bearbeiten::antwort_hinzufuegen(stand, seite, index.max(0) as usize, &text))
+        });
+        match ergebnis.and_then(|r| r) {
+            Ok(()) => {
+                self.geaendert_melden(Some(seite), true);
+                QString::default()
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn xfdf_importieren(self: Pin<&mut Self>, pfad: &QString) -> QString {
+        let pfad = als_pfad(pfad);
+        let seiten = *self.seitenzahl();
+        let ergebnis =
+            engine::engine().and_then(|e| e.ausfuehren(move |stand| crate::ausfuhr::xfdf_importieren(stand, &pfad)));
+        match ergebnis.and_then(|r| r) {
+            Ok(n) => {
+                // alle Seiten können betroffen sein: Bild-Cache komplett verwerfen
+                for s in 0..seiten {
+                    engine::cache().lock().unwrap().seite_verwerfen(zustand::dok_nr(), s);
+                }
+                self.geaendert_melden(None, true);
+                QString::from(&format!("{n} Anmerkung(en) importiert"))
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn drucker_liste(&self) -> QString {
+        qobject::drucker_liste()
+    }
+
+    fn drucken(&self, drucker: &QString, ziel: &QString, optionen: &QString) -> QString {
+        let o: serde_json::Value = match serde_json::from_str(&String::from(optionen)) {
+            Ok(v) => v,
+            Err(e) => return QString::from(&format!("Druckoptionen unlesbar: {e}")),
+        };
+        // QML liefert Datei-URLs (file:///…); QPrinter braucht den Dateipfad
+        let ziel = als_text(&als_pfad(ziel));
+        let titel = o["titel"].as_str().unwrap_or("Dokument").to_string();
+        let exemplare = o["exemplare"].as_i64().unwrap_or(1).clamp(1, 99) as i32;
+        let mit_markierungen = o["markierungen"].as_bool().unwrap_or(true);
+        let seiten = *self.seitenzahl();
+        let (von, bis) = (o["von"].as_i64().unwrap_or(0) as i32, o["bis"].as_i64().unwrap_or(0) as i32);
+        let (von, bis) = (von.max(0), bis.min(seiten - 1));
+        if seiten == 0 || bis < von {
+            return QString::from("kein Seitenbereich zum Drucken");
+        }
+        let ergebnis = engine::engine()
+            .and_then(|e| e.ausfuehren(move |stand| bearbeiten::druckdaten(stand, von, bis, mit_markierungen)));
+        match ergebnis.and_then(|r| r) {
+            Ok((breiten, hoehen, daten)) => {
+                let antwort = qobject::drucke_seiten(
+                    drucker,
+                    &QString::from(&titel),
+                    &ziel,
+                    exemplare,
+                    &breiten,
+                    &hoehen,
+                    &daten,
+                );
+                let text = String::from(&antwort);
+                if text.is_empty() {
+                    QString::from(&format!("Gedruckt: {} Seite(n)", bis - von + 1))
+                } else {
+                    QString::from(&text)
+                }
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn stil_holen(&self, seite: i32, index: i32) -> QString {
+        let ergebnis = engine::engine().and_then(|e| {
+            e.ausfuehren(move |stand| {
+                let d = stand.dok.as_ref().ok_or_else(|| "kein Dokument offen".to_string())?;
+                bearbeiten::stil_auslesen(d, seite, index.max(0) as usize)
+                    .map(|s| s.to_string())
+                    .ok_or_else(|| "diese Anmerkung lässt sich nicht kopieren".to_string())
+            })
+        });
+        match ergebnis.and_then(|r| r) {
+            Ok(s) => QString::from(&s),
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    fn einfuegen(self: Pin<&mut Self>, seite: i32, stil: &QString, kommentar: &QString, dx: f64, dy: f64) -> QString {
+        let stil_text = String::from(stil);
+        let kommentar = String::from(kommentar);
+        // Anzeige-Versatz zurück in die gerenderte Seite
+        let (dx, dy) = zustand::ungedreht_delta(dx, dy, zustand::drehung_von(seite));
+        let ergebnis = engine::engine().and_then(|e| {
+            e.ausfuehren(move |stand| {
+                let v: serde_json::Value = serde_json::from_str(&stil_text).map_err(|f| f.to_string())?;
+                bearbeiten::einfuegen(stand, seite, &v, &kommentar, dx as f32, dy as f32).map(|_| ())
+            })
         });
         match ergebnis.and_then(|r| r) {
             Ok(()) => {

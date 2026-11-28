@@ -6,6 +6,7 @@
 // Windows: als Fensterprogramm starten, ohne zusätzliches Konsolenfenster
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod ausfuhr;
 mod bearbeiten;
 mod dokument;
 mod engine;

@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
-  "serialNumber": "urn:uuid:b19fcca1-54d7-4a31-8b74-39b78ef7c15f",
+  "serialNumber": "urn:uuid:6cc6159c-2d57-4e89-9620-d16c300d876e",
   "metadata": {
-    "timestamp": "2026-10-22T19:45:14.747026486Z",
+    "timestamp": "2026-11-28T12:37:57.406056806Z",
     "tools": [
       {
         "vendor": "CycloneDX",
@@ -19,10 +19,10 @@
     ],
     "component": {
       "type": "application",
-      "bom-ref": "abolos-pdf#0.9.0",
+      "bom-ref": "abolos-pdf#1.0.0",
       "author": "Oliver Weber",
       "name": "Abolos PDF",
-      "version": "0.9.0",
+      "version": "1.0.0",
       "description": "Offline-PDF-Reader für Linux und Windows: lesen, suchen, markieren, kommentieren – ohne Abo, ohne Netzwerkzugriff",
       "scope": "required",
       "licenses": [
@@ -30,14 +30,14 @@
           "expression": "GPL-3.0-or-later"
         }
       ],
-      "purl": "pkg:cargo/abolos-pdf@0.9.0?download_url=file://.",
+      "purl": "pkg:cargo/abolos-pdf@1.0.0?download_url=file://.",
       "components": [
         {
           "type": "application",
-          "bom-ref": "abolos-pdf#0.9.0 bin-target-0",
+          "bom-ref": "abolos-pdf#1.0.0 bin-target-0",
           "name": "abolos-pdf",
-          "version": "0.9.0",
-          "purl": "pkg:cargo/abolos-pdf@0.9.0?download_url=file://.#src/main.rs"
+          "version": "1.0.0",
+          "purl": "pkg:cargo/abolos-pdf@1.0.0?download_url=file://.#src/main.rs"
         }
       ],
       "authors": [
@@ -1698,6 +1698,36 @@
     },
     {
       "type": "library",
+      "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#quick-xml@0.42.0",
+      "name": "quick-xml",
+      "version": "0.42.0",
+      "description": "High performance xml reader and writer",
+      "scope": "required",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "purl": "pkg:cargo/quick-xml@0.42.0",
+      "externalReferences": [
+        {
+          "type": "documentation",
+          "url": "https://docs.rs/quick-xml"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/tafia/quick-xml"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47",
       "author": "David Tolnay <dtolnay@gmail.com>",
       "name": "quote",
@@ -2958,7 +2988,7 @@
   ],
   "dependencies": [
     {
-      "ref": "abolos-pdf#0.9.0",
+      "ref": "abolos-pdf#1.0.0",
       "dependsOn": [
         "registry+https://github.com/rust-lang/crates.io-index#chrono@0.4.45",
         "registry+https://github.com/rust-lang/crates.io-index#cxx@1.0.205",
@@ -2967,6 +2997,7 @@
         "registry+https://github.com/rust-lang/crates.io-index#image@0.25.10",
         "registry+https://github.com/rust-lang/crates.io-index#libc@0.2.191",
         "registry+https://github.com/rust-lang/crates.io-index#pdfium-render@0.9.4",
+        "registry+https://github.com/rust-lang/crates.io-index#quick-xml@0.42.0",
         "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229",
         "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.154",
         "registry+https://github.com/rust-lang/crates.io-index#toml@0.9.12+spec-1.1.0",
@@ -3273,6 +3304,12 @@
     },
     {
       "ref": "registry+https://github.com/rust-lang/crates.io-index#quick-error@2.0.1"
+    },
+    {
+      "ref": "registry+https://github.com/rust-lang/crates.io-index#quick-xml@0.42.0",
+      "dependsOn": [
+        "registry+https://github.com/rust-lang/crates.io-index#memchr@2.8.3"
+      ]
     },
     {
       "ref": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47",

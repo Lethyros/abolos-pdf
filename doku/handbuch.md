@@ -87,23 +87,61 @@ Die untere Werkzeugleiste enthält die Werkzeuge:
 
 | Werkzeug | Taste | Bedienung |
 |---|---|---|
-| Hand / Auswahl | Alt+1 (oder Esc) | normal arbeiten; Doppelklick auf eine Anmerkung bearbeitet ihren Kommentar |
+| Hand / Auswahl | Alt+1 (oder Esc) | normal arbeiten; Doppelklick auf eine Anmerkung öffnet ihre Eigenschaften |
 | Hervorheben | Alt+2 | mit der Maus über Text ziehen |
 | Unterstreichen | Alt+3 | über Text ziehen |
 | Durchstreichen | Alt+4 | über Text ziehen |
 | Stift (freihand) | Alt+5 | zeichnen |
-| Rechteck | Alt+6 | aufziehen, mit Shift quadratisch |
-| Ellipse | Alt+7 | aufziehen, mit Shift kreisrund |
-| Linie | Alt+L | ziehen, mit Shift waagrecht, senkrecht oder 45° |
-| Pfeil | Alt+P | ziehen, mit Shift wie Linie |
+| Rechteck | Alt+6 | aufziehen, mit Shift quadratisch; Füllfarbe und Rahmen siehe unten |
+| Ellipse | Alt+7 | aufziehen, mit Shift kreisrund; Füllfarbe und Rahmen siehe unten |
+| Linie | Alt+L | ziehen, mit Shift waagrecht, senkrecht oder 45°; Linienenden und Beschriftung siehe unten |
+| Pfeil | Alt+P | ziehen, mit Shift wie Linie; Enden wie Linie |
 | Notiz | Alt+8 | klicken, Text eingeben |
-| Textfeld | Alt+9 | Rahmen ziehen, Text eingeben |
+| Textfeld | Alt+9 | Rahmen ziehen, Text eingeben; Rahmen und Hintergrund siehe unten |
 | Bild einfügen | Alt+0 | Rahmen ziehen, Bild wählen (PNG, JPEG, GIF, BMP, WebP, TIFF); das Seitenverhältnis bleibt erhalten |
+| Stempel | Alt+K | Rahmen ziehen (oder klicken); Art wählt die Werkzeugleiste, Name und Datum/Uhrzeit werden eingetragen |
+| Text ersetzen | Alt+R | Text markieren, Ersatztippen — der alte Text wird durchgestrichen, der Ersatz wird der Kommentar |
+| Text einfügen | Alt+I | Stelle anklicken, Text tippen — es entsteht eine Einfügemarke mit dem Text als Kommentar |
+| Datei anhängen | Alt+A | Stelle anklicken, Datei wählen; die Datei wird ins PDF eingebettet und als Büroklammer gezeigt |
+| Messen | Alt+M | Rahmen ziehen: Abstand als Linie oder Fläche als Rechteck, mit berechneter Beschriftung (Maßstab siehe unten) |
 | Anmerkung löschen | Alt+E | Anmerkung anklicken; sie wird vorher rot umrandet |
 
 - **Farbe:** eine der sieben Farben oder „…“ für eine eigene. Jedes Werkzeug merkt sich seine Farbe.
 - **Stärke** (Strichbreite in Punkt) bzw. **Schrift** (Schriftgröße beim Textfeld).
-- **Rückgängig:** Strg+Z entfernt die zuletzt angelegte Anmerkung.
+- **Rückgängig:** Strg+Z entfernt die zuletzt angelegte Anmerkung, **Wiederholen** (Strg+Y) holt sie zurück.
+
+**Eigenschaften des Werkzeugs** (dritte Leiste, bei Textfeld, Rechteck, Ellipse, Linie und Pfeil):
+
+- **Rahmen:** keiner, dünn (0,5), mittel (1,5) oder kräftig (3 Punkt) — beim Textfeld.
+- **Rahmenfarbe:** Farbe des Rahmens (eigener Knopf mit Farbwahl).
+- **Hintergrund:** durchsichtig, halb oder deckend.
+- **Füllfarbe:** Farbe des Hintergrunds.
+- **Anfang / Ende:** die zehn Linienenden (kein Ende, offener und geschlossener Pfeil, beide auch umgekehrt, Querstrich, Kreis, Quadrat, Raute, Schrägstrich).
+- **Beschriftung:** Text, der über der Linie steht.
+- **Strich:** Rahmen von Rechteck und Ellipse durchgezogen, gestrichelt oder gepunktet.
+- **Stempel:** die zehn Stempelarten; der Stempel trägt Name und Datum/Uhrzeit.
+- **Messen:** Modus (Abstand oder Fläche), Maßstab „1 cm = x“ und Einheit (mm, cm, m, km).
+
+Die Werte gelten für **neue** Anmerkungen. Vorhandene Anmerkungen ändern Sie im Eigenschaften-Dialog.
+
+**Eigenschaften-Dialog** (Doppelklick auf eine Anmerkung):
+
+- **Kommentar:** freier Notiztext zur Anmerkung; bei Linien und Pfeilen zugleich die Beschriftung.
+- **Antworten:** vorhandene Antworten als Thread; unten „Antwort hinzufügen“ (Acrobat: Antworten, gespeichert bei der Anmerkung).
+- **Darstellung:** Farbe, Rahmenstärke und -farbe, Hintergrundfarbe und -deckkraft, bei Linien die Enden, bei Rechteck/Ellipse den Strichstil (je nach Art der Anmerkung).
+- **Status** und **Häkchen:** Prüfstatus (Angenommen, Abgelehnt, Abgebrochen, Abgeschlossen) und persönliche Erledigt-Marke.
+- **Autor** und **Betreff** (frei änderbar).
+- **Gesperrt:** verhindert versehentliches Verschieben oder Löschen.
+- **Anhang speichern …** (nur bei Dateianhängen): schreibt die eingebettete Datei zurück auf die Festplatte.
+- **Löschen** entfernt die Anmerkung.
+
+**Anmerkungen verschieben, größenändern, kopieren** (Werkzeug Hand):
+
+- Ein Klick auf eine Anmerkung wählt sie aus: blauer Rahmen, dazu Eckgriffe (Kästen und Stempel) bzw. Endgriffe (Linien und Bemaßungen).
+- **Ziehen** verschiebt die Anmerkung; mit den **Griffen** ändern Sie die Größe bzw. versetzen Linienenden.
+- **Strg+Klick** nimmt weitere Anmerkungen in die Auswahl; gemeinsames Ziehen verschiebt sie alle.
+- **Strg+C** kopiert die Auswahl, **Strg+E** fügt sie an der aktuellen Seite versetzt ein, **Entf** löscht sie.
+- Ein Klick auf leeren Seitenraum hebt die Auswahl auf.
 
 Alle Markierungen und Zeichnungen sind **echte PDF-Anmerkungen**. Andere Programme (z.B. Okular, Acrobat) zeigen sie ebenso an. Jede Anmerkung erhält als Autor Ihren Benutzernamen sowie Datum und Uhrzeit.
 
@@ -113,10 +151,12 @@ Alle Markierungen und Zeichnungen sind **echte PDF-Anmerkungen**. Andere Program
 
 - **Inhalt:** das Inhaltsverzeichnis des PDFs. Ein Klick springt hin.
 - **Lesezeichen:** eigene Lesezeichen. **Strg+B** setzt eines an der aktuellen Stelle. Rechtsklick → umbenennen oder entfernen.
-- **Anmerkungen:** alle Anmerkungen des Dokuments mit Art, Seite, Kommentar, Autor und Datum, dazu ein Filterfeld.
+- **Anmerkungen:** alle Anmerkungen des Dokuments mit Art, Seite, Kommentar, Autor, Datum, Status und Häkchen.
+  - **Filtern:** Suchfeld, dazu Menüs für Art, Status und Häkchen. **Sortieren:** nach Seite, Autor, Datum, Typ oder Häkchen.
   - Ein Klick springt hin und rahmt die Stelle rot ein.
-  - Doppelklick bearbeitet den Kommentar.
-  - Rechtsklick → bearbeiten oder löschen.
+  - Doppelklick öffnet die Eigenschaften (Kommentar, Darstellung, Status, Häkchen, Autor, Betreff, Gesperrt).
+  - Rechtsklick → bearbeiten, Häkchen setzen/entfernen oder löschen.
+  - **PDF** speichert die Kommentarzusammenfassung als eigenes Dokument, **XFDF** exportiert die Kommentare für andere Programme, **Import** übernimmt Kommentare aus einer XFDF-Datei (der eigene Export rundläuft vollständig).
 - **Suche:** Trefferliste im Dokument und Ordnersuche (siehe oben).
 
 Eigene Lesezeichen werden **nicht ins PDF** geschrieben, sondern je Datei in `~/.local/share/abolos-pdf/lesezeichen.json` gespeichert. Sie hängen am Dateipfad. Verschieben oder benennen Sie die Datei um, sind sie dort nicht mehr zu sehen.
@@ -127,15 +167,37 @@ Eigene Lesezeichen werden **nicht ins PDF** geschrieben, sondern je Datei in `~/
 - Ein „●“ im Fenstertitel und ein Hinweis in der Statuszeile zeigen ungespeicherte Änderungen an. Beim Schließen fragt Abolos PDF nach.
 - Abolos PDF speichert zuerst eine Kopie und ersetzt die Datei erst, wenn die Kopie vollständig geschrieben ist. Bricht das Speichern ab (z.B. bei vollem Datenträger), bleibt die alte Datei unverändert.
 
+## Benutzeroberfläche
+
+Die Oberfläche ist an Adobe Acrobat angelehnt:
+
+- **Oben:** „Menü“ (Datei- und Programmfunktionen: Öffnen, Speichern, Drucken, Exporte, Ansicht, Beenden), Dokumenttitel, Rückgängig/Wiederholen und die Suche.
+- **Links:** die Werkzeugpalette — sie füllt die Höhe nach unten aus und zeigt alle Werkzeuge; nur wenn das Fenster zu klein ist, sammelt „…“ den Rest. Farbe und Stärke stehen in der Leiste darüber (die Farbfelder sind eine geschlossene Gruppe), die Eigenschaften des aktiven Werkzeugs (Rahmen, Füllung, Linienenden) darunter.
+- **Rechts:** eine senkrechte Leiste mit den Bereichen der Seitenleiste (Inhalt, Lesezeichen, Anmerkungen, Suche), der Seitensteuerung (Seitennummer, ▲▼), Seiten drehen, Drucken und Zoom (+/−).
+- **Mitte links:** die Seitenleiste (Gliederung, Lesezeichen, Anmerkungen, Suche) — über die Knöpfe der rechten Leiste ein- und ausblendbar, ihre Breite lässt sich mit der Maus ziehen.
+- **Unten:** die Statuszeile mit Seitenangabe und Hinweisen; ganz rechts steht die Versionsnummer.
+
+## Drucken
+
+**Strg+P** oder der Knopf „🖨 Drucken“ öffnet den Druckdialog:
+
+- **Drucker:** alle am System eingerichteten Drucker; am Ende steht „Als PDF-Datei …“ (erzeugt eine PDF-Datei statt zu drucken).
+- **Exemplare** und **Umfang** (alle Seiten oder die aktuelle Seite).
+- **Markierungen drucken:** ein (Acrobat: „Dokument und Markierungen“) oder aus (nur das Dokument).
+- Gedruckt wird in hoher Auflösung; das Seitenverhältnis bleibt erhalten. Die Kommentarzusammenfassung gibt die Anmerkungsliste (Knopf „PDF“) zusätzlich als eigenes Dokument aus.
+
 ## Tastenbelegung ändern
 
 **Strg+,** öffnet den Dialog mit allen Aktionen. Jede Aktion kann mehrere Tasten haben. Ist eine Taste schon vergeben, wird sie dort entfernt, und der Dialog sagt wo. Die Belegung steht in `~/.config/abolos-pdf/tasten.toml` und lässt sich auch dort bearbeiten.
 
 ## Bekannte Grenzen
 
-- Textfelder und Bilder werden immer aufrecht zur Seite eingefügt, auch in gedrehter Ansicht. Markieren, Zeichnen und Formen funktionieren gedreht richtig.
 - Rückgängig entfernt nur selbst angelegte Anmerkungen. Gelöschte Anmerkungen holt es nicht zurück.
-- Drucken, Formulare ausfüllen und Seiten bearbeiten (einfügen, löschen, umsortieren) gibt es noch nicht.
+- Linien und Pfeile sind technisch Zeichnungen mit eigener Darstellung; ihre Enden und die Beschriftung werden gezeichnet, aber nicht im PDF-Schlüssel `/LE` abgelegt (den kann PDFium nicht schreiben). Andere Programme zeigen Linie, Enden und Text korrekt an, kennen die Enden aber nicht als eigene Einstellung.
+- Einfügemarke und Messungen sind ebenfalls Zeichnungen mit Kommentar; die Messwerte sind in den Kommentartext geschrieben, die Maßangabe `/Measure` kann PDFium nicht schreiben.
+- Text ersetzen erzeugt eine Durchstreichung mit Ersatztext als Kommentar; die Verknüpfung beider zu einem Kommentarpaar (`/IRT`) kann PDFium nicht schreiben. Antworten auf Anmerkungen hängen aus demselben Grund im Stil-Schlüssel der Anmerkung und sind für andere Programme nicht als Acrobat-Thread erkennbar.
+- Der XFDF-Export enthält zusätzlich einen eigenen Stil-Block für den genauen Rundlauf; fremde XFDF-Dateien werden genähert übernommen (Markierungen rasten an den nächsten Text, Koordinaten in Punkten werden umgerechnet).
+- Formulare ausfüllen und Seiten bearbeiten (einfügen, löschen, umsortieren) gibt es noch nicht.
 - JavaScript und XFA-Formulare in PDFs werden aus Sicherheitsgründen grundsätzlich nicht ausgeführt.
 - Gescannte PDFs ohne Texterkennung (OCR) enthalten keinen Text. Suchen und Markieren finden dort nichts.
 

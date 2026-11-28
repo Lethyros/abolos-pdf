@@ -4,7 +4,7 @@ Abolos PDF steht unter der **GNU General Public License, Version 3 oder später*
 
 Abolos PDF baut auf freier Software anderer Projekte auf. Dieses Kapitel nennt alle Bestandteile, wie sie eingebunden sind und unter welcher Lizenz sie stehen. Die vollständigen Lizenztexte stehen im Kapitel [Lizenztexte der Fremdsoftware](hilfe:drittanbieter). Eine maschinenlesbare Liste aller Bestandteile mit Version (Software-Stückliste, CycloneDX) liegt im Quellcode unter `sbom/abolos-pdf.cdx.json`.
 
-Alle Angaben gelten für Version 0.9.0.
+Alle Angaben gelten für Version 1.0.0.
 
 ## Die großen Bausteine
 

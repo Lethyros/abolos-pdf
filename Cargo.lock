@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "abolos-pdf"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "cxx",
@@ -14,6 +14,7 @@ dependencies = [
  "image",
  "libc",
  "pdfium-render",
+ "quick-xml",
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
@@ -771,6 +772,15 @@ name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
+
+[[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "quote"
