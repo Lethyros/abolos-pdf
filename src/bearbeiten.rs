@@ -2269,7 +2269,9 @@ pub fn anhang_lesen(d: &PdfDocument, seite: i32, index: usize) -> Option<(String
                     b.FPDFAttachment_GetName(att, puffer.as_mut_ptr() as *mut _, laenge as _);
                     name = b.get_string_from_pdfium_utf16le_bytes(puffer).unwrap_or_default();
                 }
-                let mut groesse = 0u64;
+                // c_ulong ist plattformabhängig (Linux 64 Bit, Windows 32 Bit) — der Bindgen-Typ
+                // von FPDFAttachment_GetFile verlangt genau den
+                let mut groesse: std::os::raw::c_ulong = 0;
                 if b.FPDFAttachment_GetFile(att, std::ptr::null_mut(), 0, &mut groesse) != 0 && groesse > 0 {
                     let mut daten = vec![0u8; groesse as usize];
                     if b.FPDFAttachment_GetFile(att, daten.as_mut_ptr().cast(), groesse, &mut groesse) != 0 {
