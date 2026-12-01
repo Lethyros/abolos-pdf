@@ -205,7 +205,7 @@ jobs:
           Die Pakete enthalten Qt 6.12.0 (LGPL-3.0). Quellcode von Qt:
           https://download.qt.io/official_releases/qt/6.12/6.12.0/single/qt-everywhere-src-6.12.0.tar.xz
           EOF
-      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           name: Abolos PDF ${{ github.ref_name }}
           # nur Tags mit Zusatz (z.B. v1.0.0-rc1) erscheinen als Vorabversion
